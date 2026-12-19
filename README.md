@@ -1,7 +1,8 @@
 # 腾讯 Marvis · magpie 供应商插件
 
-> 从已暂停维护的 [MYCF711/magpie-marvis](https://github.com/MYCF711/magpie-marvis)（0.2.57，MIT）继续。
+> 本仓库是 [jixing475/magpie-marvis](https://github.com/jixing475/magpie-marvis) 的个人维护 fork，继续从已暂停维护的 [MYCF711/magpie-marvis](https://github.com/MYCF711/magpie-marvis)（0.2.57，MIT）演进。
 > 2026-11-17 之后上游不再接受随机 uskey，这里用官方 `beacon_wrapper.dll` 按请求现签。
+> 本 fork 的改动与 native DLL 生成方法见 [FORK.md](./FORK.md)。
 
 > 非官方插件。Marvis 是腾讯的产品，本插件只是把它自己的模型网关接到 magpie 上，
 > 与腾讯无关。边界见下方「已知边界」。
@@ -68,23 +69,17 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 
 ## 装
 
-从 npm 装（推荐，能自动更新）：
+从本 fork 的 GitHub 仓库装：
 
 ```bash
-magpie plugin add @jixing475/magpie-marvis
-```
-
-从 GitHub 装（等同，但 magpie 拉的是仓库快照）：
-
-```bash
-magpie plugin add github:jixing475/magpie-marvis
+magpie plugin add github:KiMelody/magpie-marvis
 ```
 
 装完在 magpie 设置里 **供应商 → 添加 → 腾讯 Marvis**，选登录方式。
 
 > 两种来源**只能装一个**。两个都装会互相抢 `marvis` 这个 provider 的签名权，
 > magpie 会提示 `also signed in to by …`。卸掉多余的那份：
-> `magpie plugin rm github:jixing475/magpie-marvis`
+> `magpie plugin rm github:KiMelody/magpie-marvis`
 
 ## 登录：按平台选
 
@@ -193,7 +188,8 @@ qimei.dll
 cl /nologo /LD /O2 /W3 native\marvis_beacon_shim.c /Fe:native\beacon_shim.dll /link /MACHINE=X64
 ```
 
-`qimei36` 由 `beacon_get_qimei` 读取。这三个 DLL 是腾讯客户端的文件，不随本仓库分发。
+`qimei36` 由 `beacon_get_qimei` 读取。这些 DLL 是腾讯客户端的文件，不随本仓库分发；
+本 fork 同样不提交任何 `native/*.dll`，构建细节与 fork 改动见 [FORK.md](./FORK.md)。
 
 ### 所有平台：浏览器登录
 

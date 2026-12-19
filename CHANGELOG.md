@@ -3,6 +3,15 @@
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 > 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
+## 0.3.4 — 2026-12-19
+
+**修（Windows uskey 风控、客户端版本适配与 fork 维护）**
+
+- `native/marvis_beacon_shim.c` 在加载 `beacon_wrapper.dll` 前预加载 `qimei.dll` 并 hook 其 `VERSION.dll` IAT 的 `GetFileVersionInfoSizeA` / `GetFileVersionInfoA`，让宿主 exe 带 PE 版本资源（如 Bun）时生成与官方 `MarvisAgent.exe` 一致的 uskey，修复上游 403 `4100404`
+- 新增 `src/marvis/official-version.mjs`，从本机官方客户端安装目录读取当前版本；`fingerprint.mjs` 与 `protocol.mjs` 改用动态版本，避免默认版本号随客户端升级漂移
+- `desktop.mjs` 支持新版客户端 cookie 串字段顺序（`openid`、`refreshtoken`、`logintype`、`access_token_expire_time`、`accesstoken`），并保留旧格式兼容
+- 改为个人维护 fork：包名 `magpie-marvis`，仓库地址指向本 fork；`native/*.dll` 继续不随仓库分发，修改与生成方法见 `FORK.md`
+
 ## 0.3.3 — 2026-12-08
 
 **修（Marvis 工具正则与主槽位上下文超限）**

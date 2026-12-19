@@ -229,7 +229,40 @@ export function parseLoginState(text) {
   if (!text) return null
   const guid = deviceGuid()
 
-  // 形态 1：cookie 串
+  // 形态 1a：新版客户端（1.60.3800.92）的 cookie 串。
+  // 字段顺序变了：openid → refreshtoken → logintype → … → access_token_expire_time → accesstoken，
+  // accesstoken 不再紧跟 openid；openid 也不再是纯十六进制（微信 openid 含非 hex 字母）。
+  // 按 openid 逐候选向后 2000 字符内找 accesstoken，取到期时间最晚的一组。
+  let best = null
+  for (const om of text.matchAll(/openid=([^;\s]{16,64});/g)) {
+    const win = text.slice(om.index, om.index + 2000)
+    // token 后面可能直接跟内存结构数据（无分号）：按 Marvis 的固定形状截取。
+    // accesstoken 形如 mv_ + 27 位；refreshtoken 形如 1_ + 114 位。
+    const am = /accesstoken=(mv_[A-Za-z0-9_-]{27})/.exec(win) || /accesstoken=([A-Za-z0-9_.-]{20,256})/.exec(win)
+    if (!am) continue
+    const exp = /access_token_expire_time=(\d{10})/.exec(win)
+    const expSec = exp ? Number(exp[1]) : 0
+    if (best && expSec <= best.expSec) continue
+    const rm = /refreshtoken=([A-Za-z0-9_.-]{20,256});/.exec(win) || /refreshtoken=(1_[A-Za-z0-9_-]{114})/.exec(win)
+    const lm = /logintype=([A-Za-z]+)/.exec(win)
+    const memGuid = /guid=([0-9a-fA-F]{32})/.exec(text.slice(Math.max(0, om.index - 500), om.index))
+    const lt = /^WX/i.test(lm?.[1] ?? "") ? "2" : "1"
+    best = {
+      openid: om[1],
+      accessToken: am[1],
+      refreshToken: rm?.[1],
+      loginType: lt,
+      guid: memGuid ? memGuid[1].toLowerCase() : guid,
+      expiresAt: expSec ? expSec * 1000 : Date.now() + ttlFor(lt),
+      expSec,
+    }
+  }
+  if (best) {
+    delete best.expSec
+    return best
+  }
+
+  // 形态 1b：旧客户端 cookie 串
   // ⚠ guid 优先从**同一段内存**里取 —— 服务端按 (openid, guid, token) 三元组校验，
   //   注册表里的值理论上一致，但内存里的这份才是这个 token 真正绑定的那个。
   const cookie = /openid=([0-9A-Fa-f]{16,64});\s*accesstoken=([^;\s]+);\s*(?:refreshtoken=([^;\s]+);\s*)?(?:logintype=([A-Za-z]+))?/

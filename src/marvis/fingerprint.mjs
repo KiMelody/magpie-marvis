@@ -23,6 +23,7 @@ import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { shimAvailable, shimInit, shimQimei, shimUskey } from "./beacon-shim.mjs"
+import { officialVersions } from "./official-version.mjs"
 import {
   macAvailable,
   macErrorText,
@@ -34,7 +35,7 @@ import {
 
 /** 与 beacon_shim 初始化用的 appKey / 版本。可用环境变量覆盖。 */
 const SHIM_APP_KEY = process.env.MARVIS_QIMEI_APPKEY || "0WIN06Y06DKV1IUQ"
-const SHIM_APP_VERSION = process.env.MARVIS_APP_VERSION || "1.60.3400.35"
+const SHIM_APP_VERSION = process.env.MARVIS_APP_VERSION || officialVersions().applicationVersion
 
 const require = createRequire(import.meta.url)
 
@@ -47,7 +48,7 @@ const REQUIRED = ["beacon_napi.node", "qimei.dll", "beacon_sdk.dll", "beacon_wra
 
 /** 上游 appKey —— 来自 Marvis 的 resources/.env 的 MARVIS_QIMEI_APPKEY */
 const APP_KEY = "0WIN06Y06DKV1IUQ"
-const APP_VERSION = "1.60.3300.408"
+const APP_VERSION = officialVersions().applicationVersion
 
 /** uskey 的字节长度 */
 export const USKEY_BYTES = 376

@@ -13,6 +13,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { ACCESS_KEY, BUSINESS_ID, CLIENT, BROWSER_UA, BASE } from "../context.mjs"
 import { uskeyOf, qimei36 } from "./fingerprint.mjs"
+import { officialVersions } from "./official-version.mjs"
 
 function hex32() {
   return randomUUID().replace(/-/g, "")
@@ -56,19 +57,22 @@ export async function marvisExt(acct, identity) {
   const qimei = qimei36()
   // 设备形态跟随真实系统：在 Mac 上用 Windows 的身份反而更容易被关联判定
   const onMac = process.platform === "darwin"
+  const versions = officialVersions()
   return JSON.stringify({
     ...(qimei ? { qimei36: qimei } : {}),
     osVersion:
       process.env.MARVIS_OS_VERSION ||
-      (onMac ? "Mac OS X 15.5" : "Windows-10-10.0.26100"),
+      (onMac ? "Mac OS X 15.5" : versions.osVersion || "Windows-10-10.0.26320"),
     guid: acct.guid ?? "",
     uskey,
     nonce: identity.nonce,
     reqScene: 1,
     taskType: "user",
-    clientVersion: acct.clientVersion || process.env.MARVIS_CLIENT_VERSION || "1.60.3400.795",
+    clientVersion:
+      acct.clientVersion || process.env.MARVIS_CLIENT_VERSION || versions.agentVersion,
     clientPlatform: process.env.MARVIS_CLIENT_PLATFORM || (onMac ? "Mac" : "Windows"),
-    clientPlatformVersion: process.env.MARVIS_CLIENT_PLATFORM_VERSION || "1.60.3400.35",
+    clientPlatformVersion:
+      process.env.MARVIS_CLIENT_PLATFORM_VERSION || versions.applicationVersion,
     isIoa: false,
   })
 }

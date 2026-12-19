@@ -24,17 +24,116 @@ typedef int (*fn_get_qimei)(char *, int);
 typedef void *(*fn_ctx_getter)(void);
 
 static HMODULE g_beacon = NULL;
+static HMODULE g_qimei = NULL;
 static fn_init p_init = NULL;
 static fn_get_uskey p_uskey = NULL;
 static fn_get_qimei p_qimei = NULL;
 static void *g_ctx = NULL;
 static char g_err[512] = "";
+static char g_hook_err[128] = "";
 static int g_app_ver_used = 0;
 static unsigned g_getter_rva = 0;
+static int g_hook_slots = 0;
 
 static void set_err(const char *msg) {
   strncpy(g_err, msg ? msg : "", sizeof(g_err) - 1);
   g_err[sizeof(g_err) - 1] = 0;
+}
+
+static int ascii_equal_ci(const char *a, const char *b) {
+  if (!a || !b) return 0;
+  while (*a && *b) {
+    char ca = *a, cb = *b;
+    if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+    if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+    if (ca != cb) return 0;
+    a++;
+    b++;
+  }
+  return *a == 0 && *b == 0;
+}
+
+/* qimei.dll derives uskey from the host exe's PE version resource. The official
+   MarvisAgent.exe has none, so report "no version info" here as well. */
+static DWORD WINAPI hook_GetFileVersionInfoSizeA(LPCSTR file, LPDWORD handle) {
+  (void)file;
+  if (handle) *handle = 0;
+  SetLastError(1812);
+  return 0;
+}
+
+static BOOL WINAPI hook_GetFileVersionInfoA(LPCSTR file, DWORD handle, DWORD len, LPVOID data) {
+  (void)file;
+  (void)handle;
+  (void)len;
+  (void)data;
+  SetLastError(1812);
+  return FALSE;
+}
+
+static int patch_version_iat(unsigned char *base) {
+  IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+  if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
+  IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+  if (nt->Signature != IMAGE_NT_SIGNATURE) return 0;
+  IMAGE_DATA_DIRECTORY dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+  if (!dd.VirtualAddress || !dd.Size) return 0;
+
+  int patched = 0;
+  IMAGE_IMPORT_DESCRIPTOR *desc = (IMAGE_IMPORT_DESCRIPTOR *)(base + dd.VirtualAddress);
+  for (; desc->Name; desc++) {
+    const char *dll = (const char *)(base + desc->Name);
+    if (!ascii_equal_ci(dll, "version.dll") &&
+        !ascii_equal_ci(dll, "api-ms-win-core-version-l1-1-0.dll"))
+      continue;
+    DWORD oft_rva = desc->OriginalFirstThunk ? desc->OriginalFirstThunk : desc->FirstThunk;
+    if (!oft_rva || !desc->FirstThunk) continue;
+    IMAGE_THUNK_DATA *oft = (IMAGE_THUNK_DATA *)(base + oft_rva);
+    IMAGE_THUNK_DATA *ft = (IMAGE_THUNK_DATA *)(base + desc->FirstThunk);
+    for (unsigned i = 0; oft[i].u1.AddressOfData; i++) {
+      if (IMAGE_SNAP_BY_ORDINAL(oft[i].u1.Ordinal)) continue;
+      IMAGE_IMPORT_BY_NAME *ibn = (IMAGE_IMPORT_BY_NAME *)(base + (DWORD)oft[i].u1.AddressOfData);
+      const char *name = (const char *)ibn->Name;
+      void *replacement = NULL;
+      if (strcmp(name, "GetFileVersionInfoSizeA") == 0)
+        replacement = (void *)&hook_GetFileVersionInfoSizeA;
+      else if (strcmp(name, "GetFileVersionInfoA") == 0)
+        replacement = (void *)&hook_GetFileVersionInfoA;
+      if (!replacement) continue;
+      void **slot = (void **)&ft[i].u1.Function;
+      DWORD old_protect = 0;
+      if (!VirtualProtect(slot, sizeof(void *), PAGE_READWRITE, &old_protect)) continue;
+      if (*slot != replacement) {
+        *slot = replacement;
+        patched++;
+      }
+      VirtualProtect(slot, sizeof(void *), old_protect, &old_protect);
+    }
+  }
+  return patched;
+}
+
+static int install_qimei_hooks(const char *path) {
+  if (!g_qimei && path && path[0]) {
+    g_qimei = LoadLibraryExA(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!g_qimei) {
+      snprintf(g_hook_err, sizeof(g_hook_err), "LoadLibrary(qimei) failed: %lu", GetLastError());
+    }
+  }
+  HMODULE q = g_qimei ? g_qimei : GetModuleHandleA("qimei.dll");
+  if (!q) {
+    if (!g_hook_err[0])
+      snprintf(g_hook_err, sizeof(g_hook_err), "qimei module not loaded");
+    return -1;
+  }
+  int n = patch_version_iat((unsigned char *)q);
+  g_hook_slots += n;
+  if (n == 0 && g_hook_slots == 0) {
+    snprintf(g_hook_err, sizeof(g_hook_err), "version IAT not found");
+    return -2;
+  }
+  g_hook_err[0] = 0;
+  return n;
 }
 
 /* Locate the Client singleton getter: the first `call rel32` inside
@@ -75,6 +174,7 @@ __declspec(dllexport) int marvis_shim_init(const char *appKey, const char *appVe
   if (g_ctx && p_uskey) return 0;
 
   char path[MAX_PATH] = "";
+  char qimei_path[MAX_PATH] = "";
   HMODULE self = NULL;
   if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                           (LPCSTR)&marvis_shim_init, &self)) {
@@ -84,13 +184,16 @@ __declspec(dllexport) int marvis_shim_init(const char *appKey, const char *appVe
   GetModuleFileNameA(self, path, MAX_PATH);
   char *slash = strrchr(path, '\\');
   if (slash) *(slash + 1) = 0;
+  snprintf(qimei_path, sizeof(qimei_path), "%sqimei.dll", path);
   strncat(path, "beacon_wrapper.dll", sizeof(path) - strlen(path) - 1);
 
+  install_qimei_hooks(qimei_path);
   g_beacon = LoadLibraryA(path);
   if (!g_beacon) {
     snprintf(g_err, sizeof(g_err), "LoadLibrary(%s) failed: %lu", path, GetLastError());
     return -2;
   }
+  if (g_hook_slots == 0) install_qimei_hooks(NULL);
   p_init = (fn_init)GetProcAddress(g_beacon, "beacon_init");
   p_uskey = (fn_get_uskey)GetProcAddress(g_beacon, "beacon_get_uskey");
   p_qimei = (fn_get_qimei)GetProcAddress(g_beacon, "beacon_get_qimei");
@@ -173,9 +276,11 @@ __declspec(dllexport) int marvis_shim_qimei(char *out, int outLen) {
 __declspec(dllexport) int marvis_shim_status(char *out, int outLen) {
   if (!out || outLen <= 0) return -1;
   snprintf(out, (size_t)outLen,
-           "{\"ok\":%s,\"beacon\":%s,\"ctx\":%s,\"getterRva\":\"0x%X\",\"err\":\"%s\"}",
+           "{\"ok\":%s,\"beacon\":%s,\"ctx\":%s,\"getterRva\":\"0x%X\",\"err\":\"%s\","
+           "\"hookOk\":%s,\"hookSlots\":%d,\"hookErr\":\"%s\"}",
            (g_ctx && p_uskey) ? "true" : "false", g_beacon ? "true" : "false",
-           g_ctx ? "true" : "false", g_getter_rva, g_err);
+           g_ctx ? "true" : "false", g_getter_rva, g_err,
+           g_hook_slots > 0 ? "true" : "false", g_hook_slots, g_hook_err);
   return (int)strlen(out);
 }
 

@@ -1,5 +1,5 @@
 {
-  "package": "@jixing475/magpie-marvis",
+  "package": "magpie-marvis",
   "name": "腾讯 Marvis TENCENT",
   "providers": [
     "marvis"
