@@ -3,6 +3,16 @@
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 > 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
+## 0.3.5 — 2026-12-24
+
+**改（模型目录收敛到 Hy4 与 DeepSeek 真实模型，旧路由兼容迁移）**
+
+- 模型目录重建为 6 个实测可调用模型：`hy4`、`hy4-flash`、`deepseek-v4.1-flash-external`（槽位 `deepseek-v4-pro-external`）、`deepseek-v4.1-flash-official`、`deepseek-v4-flash-volcengine`、`deepseek-v4-flash-official`；带 `preview` 的槽位不展示
+- 新增 `UNAVAILABLE_MODEL_IDS` 本地拦截：`kimi-k2.5`、`claude-sonnet-4-6`、`claude-opus-4-6`、`claude-opus-4-6-thinking`、`gpt-5.4`、`gpt-5.4-2026-03-05`、`glm-5v-turbo-thinking`，旧配置合并时清理，loader 本地 404 不出网
+- 旧路由兼容：冻结 `MODEL_ALIASES` 的 `0`…`7` 映射，`main-auto` / `deepseek-v4-1-flash-261017*` / `hy3*` / `deepseek-v4-flash-ga-260731` / `deepseek-v4-flash-202605` 归一迁移到新槽位；`DEFAULT_MODEL` 改为 `deepseek-v4-pro-external`
+- 防降级检测只保留探针：`scripts/probe-served-model.mjs` 默认探测目录内全部槽位，按目录声明比对响应 `model`；移除只针对 `main-auto` 的上下文超限自动换槽重试，也不在 loader 转发路径读响应流
+- 文档与包描述同步为 6 个模型；`app-auto` / `file-auto` / `computer-auto` / `browser-auto` 仍按旧真实槽位保留兼容，但不进目录
+
 ## 0.3.4 — 2026-12-19
 
 **修（Windows uskey 风控、客户端版本适配与 fork 维护）**

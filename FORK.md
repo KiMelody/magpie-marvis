@@ -1,6 +1,6 @@
 # 本 fork 的维护说明
 
-本仓库是 [jixing475/magpie-marvis](https://github.com/jixing475/magpie-marvis) 的个人维护 fork，包名改为 `magpie-marvis`，版本从 `0.3.4` 起独立维护。
+本仓库是 [jixing475/magpie-marvis](https://github.com/jixing475/magpie-marvis) 的个人维护 fork，包名改为 `magpie-marvis`，版本从 `0.3.4` 起独立维护；0.3.5 起模型目录收敛到 Hy4 与 DeepSeek 实测可调用模型，旧路由按别名迁移。
 
 ## 相对上游的改动
 

@@ -16,7 +16,7 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 | | |
 |---|---|
-| **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由，**两条都能识图**）、DeepSeek V4 Flash、Hy3、Claude Sonnet 4.6、Claude Opus 4.6、GPT-5.4、HY-Vision 2.0 instruct —— 共 8 个模型 |
+| **模型** | Hy4、Hy4 Flash、DeepSeek V4.1 Flash（external / official 两条，**都能识图**）、DeepSeek V4 Flash（volcengine / official 两条）—— 共 6 个真实可调用模型 |
 | **额度** | 一个号每天 1000 万**计费** token（缓存免费 + 输入输出五折，实际能跑 2000 万～5000 万+） |
 | **流式** | ✅ SSE 逐 token |
 | **思考** | ✅ `reasoning_content` 可见 |
@@ -276,24 +276,21 @@ framework 复制到 `.node` 旁边，动态链接器自己就找到了，**不�
 > 两个开关都带 `placement: "top"`，所以画在**账号下面、路由上面**（magpie #5269）。
 > 面板（输入框）没有位置字段，只能追加在编辑器末尾；想让它也置顶需要 magpie 上游支持。
 
-## 你的号被降级了没有？跑一条命令
+## 防降级检测：你的号被改路由了没有？跑一条命令
 
-auto 家族（`main-auto` / `file-auto` / `computer-auto` / `browser-auto`）在服务端是**按账号**改路由的：
-同一个槽位，A 号可能服务 `deepseek-v4-1-flash-261017`，B 号被换到某个**旧快照**。
-
-⚠ **旧快照的名字不固定** —— 已知出现过 `deepseek-v4-flash-ga-260731`（issue #13）、
-`deepseek-v4-flash-202605`（issue #43）。所以别记名字、也别信槽位名，
-**只认响应体里的 `model` 字段**：
+服务端会**按账号**改路由：同一个槽位，A 号可能服务目录声明的模型，B 号被换到别的模型或旧快照。
+所以别信槽位名，**只认响应体里的 `model` 字段**。
 
 ```bash
-node scripts/probe-served-model.mjs          # 每个账号 × main-auto / 防降级槽位，各打一次
-node scripts/probe-served-model.mjs --json   # 机器可读；退出码 2 = 有号被路由到别的快照
+node scripts/probe-served-model.mjs                  # 每个账号 × 目录内全部槽位，各打一次
+node scripts/probe-served-model.mjs --slots hy4      # 只测指定槽位
+node scripts/probe-served-model.mjs --json           # 机器可读；退出码 2 = 有账号实际服务模型与目录声明不一致
 ```
 
-它绕开 magpie、直接用插件自己的 `llmHeaders()` 打上游（供应商关着也能跑），只读本机账号文件、不改任何配置。
-
-被降级了怎么办：**换 `deepseek-v4-pro-external`（卡片上的 `deepseek-v4-1-flash-261017-antidowngrade`）** ——
-那条是固定映射，不受账号级改路由影响。名字里的 `-antidowngrade` 只是显示后缀，上游回的仍是 `261017`。
+目录里每个槽位都声明了 `expectedServedModel()`（显示名即响应体应回的模型名，
+`deepseek-v4-pro-external` 对应 `deepseek-v4.1-flash-external`）。探针绕开 magpie、
+直接用插件自己的 `llmHeaders()` 打上游（供应商关着也能跑），只读本机账号文件、不改任何配置。
+它只做检测，不改插件运行时行为。
 
 ## 开发
 

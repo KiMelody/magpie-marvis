@@ -1,4 +1,4 @@
-// issue #8 回归锁：main-auto 能力声明 + 三种图片输入归一。
+// issue #8 回归锁：可收图模型能力声明 + 三种图片输入归一。
 // 全部离线；远程图片与 Marvis 网关都用 stub，不需要凭据。
 
 import test from "node:test"
@@ -24,20 +24,25 @@ const AUTH = Object.freeze({
   },
 })
 
-test("main-auto 在 config 与 provider.models 两种形状里都声明可收图", () => {
-  const id = "deepseek-v4-1-flash-261017"
-  const staticModel = staticModels()[id]
-  assert.equal(staticModel.apiId, "main-auto")
-  assert.equal(staticModel.attachment, true)
-  assert.deepEqual(staticModel.modalities.input, ["text", "image"])
+test("DeepSeek v4.1 两条在 config 与 provider.models 两种形状里都声明可收图", () => {
+  for (const [id, slot] of [
+    ["deepseek-v4.1-flash-external", "deepseek-v4-pro-external"],
+    ["deepseek-v4.1-flash-official", "deepseek-v4.1-flash-official"],
+  ]) {
+    const staticModel = staticModels()[id]
+    assert.ok(staticModel, `缺少模型 ${id}`)
+    assert.equal(staticModel.apiId, slot)
+    assert.equal(staticModel.attachment, true)
+    assert.deepEqual(staticModel.modalities.input, ["text", "image"])
 
-  const providerModel = providerModels()[id]
-  assert.equal(providerModel.api.id, "main-auto")
-  assert.equal(providerModel.capabilities.attachment, true)
-  assert.equal(providerModel.capabilities.input.image, true)
-  assert.equal(providerModel.capabilities.input.audio, false)
-  assert.equal(providerModel.capabilities.input.video, false)
-  assert.equal(providerModel.capabilities.input.pdf, false)
+    const providerModel = providerModels()[id]
+    assert.equal(providerModel.api.id, slot)
+    assert.equal(providerModel.capabilities.attachment, true)
+    assert.equal(providerModel.capabilities.input.image, true)
+    assert.equal(providerModel.capabilities.input.audio, false)
+    assert.equal(providerModel.capabilities.input.video, false)
+    assert.equal(providerModel.capabilities.input.pdf, false)
+  }
 })
 
 test("已是 data URI 的图片与纯文本消息保持原样", async () => {
@@ -128,7 +133,7 @@ test("loader 将远程图片归一后再发聊天请求，并移除旧 content-l
   try {
     const loader = await loaderHook()(async () => AUTH)
     const originalBody = JSON.stringify({
-      model: "deepseek-v4-1-flash-261017",
+      model: "deepseek-v4.1-flash-external",
       stream: false,
       messages: [
         { role: "user", content: [{ type: "image_url", image_url: { url: PUBLIC_IP_URL } }] },
@@ -144,7 +149,7 @@ test("loader 将远程图片归一后再发聊天请求，并移除旧 content-l
     assert.equal(calls[0].url, PUBLIC_IP_URL)
     assert.equal(calls[1].url, CHAT_URL)
     const sent = JSON.parse(calls[1].init.body)
-    assert.equal(sent.model, "main-auto")
+    assert.equal(sent.model, "deepseek-v4-pro-external")
     assert.equal(sent.messages[0].content[0].image_url.url, DATA_URI)
     assert.equal(calls[1].init.headers["content-length"], undefined)
     assert.equal(calls[1].init.headers["Content-Length"], undefined)
@@ -166,7 +171,7 @@ test("loader 对无法转换的图片本地 400，聊天请求不出网", async 
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        model: "main-auto",
+        model: "deepseek-v4-pro-external",
         messages: [{ role: "user", content: [{ type: "image", source: { type: "unknown" } }] }],
       }),
     })

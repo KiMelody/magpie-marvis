@@ -5,24 +5,23 @@
 // 上游仍然 200，却被本地 404，一次 fetch 都没发 —— 旧路由整批废掉，
 // 而文案还说它们「已失效或未知」。
 //
-// 新策略（0.2.22）：
-//   · 只用 context.mjs 的 `isUnavailableModel` 拦**明确不可用**的模型（当前只有 `kimi-k2.5`）；
+// 新策略（0.2.22 起，0.3.5 扩充 denylist）：
+//   · 只用 context.mjs 的 `isUnavailableModel` 拦**明确不可用**的模型
+//     （kimi-k2.5 / claude-* / gpt-5.4 / gpt-5.4-2026-03-05 / glm-5v-turbo-thinking）；
 //   · 其余模型（含 TABLE 外的旧真实槽位、随手编的 ID）一律出网，由上游响应决定；
 //   · 上游 `4130001` / `无效模型id` → 模型级 404（此时 fetch 已经是 1 次：真的问过上游）；
 //   · `5104002` 是 RPC 故障，**不**做全局 404 映射；
-//   · TABLE 8 条 + 旧数字下标 0..7 不回归；`main-auto` 仍是内部槽位，显示名不变。
+//   · TABLE 6 条 + 冻结的旧数字下标 0..7 不回归；旧槽位 / 旧显示名先归一再判定。
 //   · denylist 判定对首尾空白 / 大小写不敏感：`"kimi-k2.5 "` / `"Kimi-K2.5"` 这类
 //     手工配置写法同样本地 404、fetch 0（`isUnavailableModel` 先 trim + toLowerCase）。
 //
 // 全部离线：mock 掉 globalThis.fetch，不需要真实凭据、不碰真实上游。
-//
-// 这个文件先于实现落地（红）：旧实现把 TABLE 外全部本地 404、fetch 0 次。
 
 import test from "node:test"
 import assert from "node:assert/strict"
 
 import { loaderHook, DEFAULT_MODEL } from "../src/hooks/loader.mjs"
-import { DISPLAY_BY_SLOT, MODEL_ALIASES } from "../src/context.mjs"
+import { DISPLAY_BY_SLOT, MODEL_ALIASES, UNAVAILABLE_MODEL_IDS } from "../src/context.mjs"
 
 const CHAT_URL = "https://yybadaccess.3g.qq.com/v1/chat/completions"
 
@@ -77,7 +76,7 @@ function requestFor(model, stream = false) {
 }
 
 /** 上游正常回包（200，非流式 JSON） */
-function upstreamOk(model = "deepseek-v4-1-flash-261017") {
+function upstreamOk(model = "deepseek-v4.1-flash-external") {
   return new Response(
     JSON.stringify({
       id: "chatcmpl-test",
@@ -147,7 +146,7 @@ test("旧真实槽位 stream:true 同样出网 1 次（流式与非流式走同�
 })
 
 // ─────────────────────────────────────────────────────────────
-// ② 明确不可用名单（当前只有 kimi-k2.5）：两种 stream 都本地 404、fetch 0
+// ② 明确不可用名单：两种 stream 都本地 404、fetch 0
 // ─────────────────────────────────────────────────────────────
 
 test("kimi-k2.5（stream:true）→ 本地 404，fetch 0 次", async () => {
@@ -180,6 +179,21 @@ test("kimi-k2.5 上游即使 200 也不出网（名单是硬的，不靠上游�
     await assertLocalModelUnavailable(res, s.calls)
   } finally {
     s.restore()
+  }
+})
+
+test("新增 denylist 模型（claude-* / gpt-5.4 / glm-5v-turbo-thinking）均本地 404、fetch 0 次", async () => {
+  for (const model of UNAVAILABLE_MODEL_IDS.filter((id) => id !== "kimi-k2.5")) {
+    for (const stream of [true, false]) {
+      const s = stubFetch(() => upstreamOk(model))
+      try {
+        const req = requestFor(model, stream)
+        const res = await (await loaderOf()).fetch(req.url, req.init)
+        await assertLocalModelUnavailable(res, s.calls)
+      } finally {
+        s.restore()
+      }
+    }
   }
 })
 
@@ -217,20 +231,21 @@ test("上游只说「无效模型id」没有业务码时也归入 404（fetch �
 })
 
 // ─────────────────────────────────────────────────────────────
-// ④ TABLE 8 条 + 旧数字 0..7 不回归；main-auto 仍是内部槽位
+// ④ TABLE 6 条 + 旧数字 0..7 不回归；默认槽位固定映射
 // ─────────────────────────────────────────────────────────────
 
-test("TABLE 8 条槽位 / 显示名 / 旧下标 0..7 全部放行且出网", async () => {
-  assert.equal(Object.keys(DISPLAY_BY_SLOT).length, 8)
+test("TABLE 6 条槽位 / 显示名全部放行且出网；旧下标按冻结映射表归一", async () => {
+  assert.equal(Object.keys(DISPLAY_BY_SLOT).length, 6)
   assert.equal(Object.keys(MODEL_ALIASES).length, 8)
-  assert.equal(DEFAULT_MODEL, "main-auto", "main-auto 仍是内部槽位")
-  assert.notEqual(DISPLAY_BY_SLOT["main-auto"], "main-auto", "卡片显示名仍是真实模型名")
+  assert.equal(DEFAULT_MODEL, "deepseek-v4-pro-external", "默认槽位固定映射到 v4.1 external")
+  assert.equal(DISPLAY_BY_SLOT[DEFAULT_MODEL], "deepseek-v4.1-flash-external")
 
   const cases = []
   for (const [slot, display] of Object.entries(DISPLAY_BY_SLOT)) {
     cases.push([slot, slot], [display, slot])
   }
   for (const [index, slot] of Object.entries(MODEL_ALIASES)) {
+    if (UNAVAILABLE_MODEL_IDS.includes(slot)) continue
     cases.push([index, slot])
   }
 
@@ -248,6 +263,34 @@ test("TABLE 8 条槽位 / 显示名 / 旧下标 0..7 全部放行且出网", asy
   }
 })
 
+test("指向已下线模型的旧下标 4/5/6 → 归一后命中 denylist，本地 404、fetch 0", async () => {
+  for (const index of ["4", "5", "6"]) {
+    const s = stubFetch(() => upstreamOk("should-not-be-called"))
+    try {
+      const req = requestFor(index, false)
+      const res = await (await loaderOf()).fetch(req.url, req.init)
+      await assertLocalModelUnavailable(res, s.calls)
+    } finally {
+      s.restore()
+    }
+  }
+})
+
+test("旧槽位 main-auto / 旧默认显示名归一成 deepseek-v4-pro-external 后出网", async () => {
+  for (const model of ["main-auto", "deepseek-v4-1-flash-261017", "deepseek-v4-1-flash-261017-antidowngrade"]) {
+    const s = stubFetch(() => upstreamOk("deepseek-v4.1-flash-external"))
+    try {
+      const req = requestFor(model, false)
+      const res = await (await loaderOf()).fetch(req.url, req.init)
+      assert.equal(res.status, 200, `${model} 应放行`)
+      assert.equal(s.calls.length, 1)
+      assert.equal(JSON.parse(s.calls[0].init.body).model, "deepseek-v4-pro-external")
+    } finally {
+      s.restore()
+    }
+  }
+})
+
 // ─────────────────────────────────────────────────────────────
 // ⑤ 5104002 不做全局 404 映射
 // ─────────────────────────────────────────────────────────────
@@ -255,7 +298,7 @@ test("TABLE 8 条槽位 / 显示名 / 旧下标 0..7 全部放行且出网", asy
 test("上游 5104002 RPC 500 原样透出（不全局映射成 404）", async () => {
   const s = stubFetch(() => upstreamError(500, { code: 5104002, msg: "RPC error" }))
   try {
-    const req = requestFor("main-auto", false)
+    const req = requestFor("deepseek-v4-pro-external", false)
     const res = await (await loaderOf()).fetch(req.url, req.init)
     assert.equal(s.calls.length, 1)
     assert.equal(res.status, 500, "5104002 是 RPC 故障，不能当模型失效")
@@ -277,9 +320,12 @@ const UNAVAILABLE_VARIANTS = [
   "Kimi-K2.5",
   "KIMI-K2.5",
   "Kimi-K2.5 ",
+  "Claude-Opus-4-6-Thinking",
+  "GPT-5.4-2026-03-05",
+  "GLM-5V-TURBO-THINKING",
 ]
 
-test("kimi-k2.5 的空白 / 大小写变体（stream:true）→ 本地 404，fetch 0 次", async () => {
+test("denylist 的空白 / 大小写变体（stream:true）→ 本地 404，fetch 0 次", async () => {
   for (const model of UNAVAILABLE_VARIANTS) {
     const s = stubFetch(() => upstreamOk(model))
     try {
@@ -292,7 +338,7 @@ test("kimi-k2.5 的空白 / 大小写变体（stream:true）→ 本地 404，fet
   }
 })
 
-test("kimi-k2.5 的空白 / 大小写变体（stream:false）→ 本地 404，fetch 0 次", async () => {
+test("denylist 的空白 / 大小写变体（stream:false）→ 本地 404，fetch 0 次", async () => {
   for (const model of UNAVAILABLE_VARIANTS) {
     const s = stubFetch(() => upstreamError(500, { code: 5104002, msg: "RPC error" }))
     try {

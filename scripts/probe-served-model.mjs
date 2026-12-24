@@ -1,19 +1,21 @@
 #!/usr/bin/env node
-// 自查：你的 marvis 账号「实际被路由到哪个快照」
+// 自查：你的 marvis 账号「实际被服务到哪个模型」（防降级检测）
 //
-// 背景：auto 家族（main-auto 等）在服务端是**按账号**改路由的，被改到的号会落到旧快照。
-// 旧快照的名字**不固定** —— 已知出现过 `deepseek-v4-flash-ga-260731`（issue #13）、
-// `deepseek-v4-flash-202605`（issue #43）。判定只认**响应体里的 `model`**，不要认槽位名。
+// 背景：服务端会**按账号**改路由，同一个槽位可能落到与目录声明不同的模型或旧快照。
+// 判定只认**响应体里的 `model`**，不要认槽位名。
+//
+// 目录（TABLE）里的每个槽位都声明了 expectedServedModel；响应 `model` 与声明不一致
+// 即视为被改路由 / 降级。这个脚本只做检测，不改变插件运行时行为。
 //
 // 这个脚本完全绕开 magpie：直接用插件自己的 `llmHeaders()` 打上游，
 // 所以供应商关掉、magpie 没开都能跑；也不动任何配置，只读本机的账号文件。
 //
 // 用法：
-//   node scripts/probe-served-model.mjs                       # 全部账号 × 两个槽位
-//   node scripts/probe-served-model.mjs --slots main-auto     # 只测某个槽位
-//   node scripts/probe-served-model.mjs --json                # 机器可读
+//   node scripts/probe-served-model.mjs                  # 全部账号 × 目录内所有槽位
+//   node scripts/probe-served-model.mjs --slots hy4      # 只测指定槽位（逗号分隔）
+//   node scripts/probe-served-model.mjs --json           # 机器可读
 //
-// 退出码：0 = 全部一致；2 = 有账号被路由到别的快照；1 = 没有可用账号 / 读不到配置
+// 退出码：0 = 全部一致；2 = 有账号实服务模型与目录声明不一致；1 = 没有可用账号 / 读不到配置
 
 import { readFileSync, existsSync } from "node:fs"
 import { homedir } from "node:os"
@@ -22,7 +24,7 @@ import { join } from "node:path"
 import { llmHeaders } from "../src/marvis/protocol.mjs"
 import { BASE_V1, DISPLAY_BY_SLOT, expectedServedModel } from "../src/context.mjs"
 
-const DEFAULT_SLOTS = ["main-auto", "deepseek-v4-pro-external"]
+const DEFAULT_SLOTS = Object.keys(DISPLAY_BY_SLOT)
 const TIMEOUT_MS = 60_000
 
 function parseArgs(argv) {
@@ -33,7 +35,7 @@ function parseArgs(argv) {
     else if (a === "--slots") out.slots = String(argv[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean)
     else if (a.startsWith("--slots=")) out.slots = a.slice(8).split(",").map((s) => s.trim()).filter(Boolean)
     else if (a === "-h" || a === "--help") {
-      console.log("用法: node scripts/probe-served-model.mjs [--slots main-auto,deepseek-v4-pro-external] [--json]")
+      console.log("用法: node scripts/probe-served-model.mjs [--slots hy4,deepseek-v4-pro-external] [--json]")
       process.exit(0)
     }
   }
@@ -58,14 +60,17 @@ function accounts() {
   }
   const list = []
   for (const [key, v] of Object.entries(json ?? {})) {
-    if (!key.startsWith("marvis#") || !v || typeof v !== "object") continue
+    // 主账号键是 `marvis`，多账号是 `marvis#<id>`，两种都算
+    if (!(key === "marvis" || key.startsWith("marvis#")) || !v || typeof v !== "object") continue
     const meta = v.metadata ?? {}
+    const accessToken = v.access ?? v.key
+    if (!meta.openid || !accessToken) continue
     list.push({
       key,
       accountId: v.accountId || meta.nickname || key,
       acct: {
         openid: meta.openid,
-        accessToken: v.access,
+        accessToken,
         guid: meta.guid,
         loginType: meta.loginType,
       },
@@ -156,15 +161,14 @@ if (args.json) {
     const want = r.declared === null ? "（未声明，只看实测）" : r.declared
     console.log(`${mark} ${r.account.padEnd(18)} ${r.slot.padEnd(26)} 声明 ${want.padEnd(38)} 实服务 ${got}`)
     if (r.declared !== null && !r.ok && r.served) {
-      console.log(`     ↳ 这个号被路由到了别的快照：${r.served}（不是声明里的 ${r.declared}）`)
-      console.log(`       要拿回声明的模型，改用防降级槽位：deepseek-v4-pro-external`)
+      console.log(`     ↳ 实服务 ${r.served} 与目录声明 ${r.declared} 不一致：该账号可能被服务端改路由，只认响应体 model。`)
     }
   }
   console.log()
   if (mismatch.length > 0) {
-    console.log(`⚠️  ${mismatch.length}/${rows.length} 条与声明不一致 —— 旧快照的名字不固定（ga-260731 / 202605 都出现过），只认响应体 model。`)
+    console.log(`⚠️  ${mismatch.length}/${rows.length} 条与目录声明不一致 —— 服务端按账号改路由，只认响应体 model。`)
   } else {
-    console.log(`全部与声明一致（${rows.length} 条）。`)
+    console.log(`全部与目录声明一致（${rows.length} 条）。`)
   }
   console.log()
 }

@@ -11,7 +11,7 @@
 //   换成浏览器 UA 或 magpie 自己的 UA 都会被风控拦（4100404）。
 
 import { createHash, randomUUID } from "node:crypto"
-import { ACCESS_KEY, BUSINESS_ID, CLIENT, BROWSER_UA, BASE } from "../context.mjs"
+import { ACCESS_KEY, BUSINESS_ID, CLIENT, BROWSER_UA, BASE, DEFAULT_MODEL } from "../context.mjs"
 import { uskeyOf, qimei36 } from "./fingerprint.mjs"
 import { officialVersions } from "./official-version.mjs"
 
@@ -28,7 +28,7 @@ function hex32() {
 export function requestIdentity(acct, opts = {}) {
   const agentTag = opts.agentTag || "main"
   const scene = opts.scene || "agent_chat"
-  const model = opts.model || "main-auto"
+  const model = opts.model || DEFAULT_MODEL
   const conversationId = opts.conversationId || `conv_${hex32()}`
   const responseId = opts.responseId || `resp_${hex32()}`
   const nonce = opts.nonce || randomUUID()

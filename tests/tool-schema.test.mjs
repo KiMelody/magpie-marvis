@@ -67,7 +67,7 @@ test("normalizeTools：全部合规时返回原数组", () => {
 
 // —— 第二类 3000101：\p{…} / \P{…} 正则 ——
 // 现场：BaoCut 的 mcp__baocut__skills_read 在 properties.id.pattern 里用了
-// ^[\p{Ll}\p{Lo}…]+$，marvis/deepseek-v4-1-flash-261017（main-auto）整轮 400。
+// ^[\p{Ll}\p{Lo}…]+$，marvis 的旧默认槽位整轮 400。
 
 const UNICODE_PATTERN = "^[\\p{Ll}\\p{Lo}\\p{Lm}\\p{M}\\p{Nd}]+(?:-[\\p{Ll}\\p{Lo}]+)*$"
 
